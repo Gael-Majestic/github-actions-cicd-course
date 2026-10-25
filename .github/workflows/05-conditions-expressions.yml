@@ -1,0 +1,135 @@
+# =================================================================================================
+# Lesson 05 · Conditions, expressions, outputs and concurrency
+# Guide: lessons/05-conditions-expressions.md
+#
+# Real pipelines decide what to run: only on main, only when certain files changed, only after a
+# failure. This workflow shows the tools for those decisions.
+# =================================================================================================
+
+name: "05 · Conditions and expressions"
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    # Inputs for a manual run: GitHub shows them as a form next to the "Run workflow" button.
+    inputs:
+      greeting:
+        description: "Who to greet"
+        type: string
+        default: "world"
+      simulate-failure:
+        description: "Make the check step fail, to see the failure handling"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Concurrency: runs in the same "group" do not overlap. A new push to the same branch cancels the
+# run still in progress for the previous push, which saves runner time.
+concurrency:
+  group: lesson-05-${{ github.ref }}
+  cancel-in-progress: true
+
+# Workflow-level environment variables are visible to every job and step.
+env:
+  # inputs.* only exists for workflow_dispatch; "||" supplies a default for push and pull_request.
+  GREETING: ${{ inputs.greeting || 'world' }}
+
+jobs:
+  decide:
+    name: Inspect the event and decide
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      app-changed: ${{ steps.changes.outputs.app }}
+      is-main: ${{ steps.branch.outputs.is-main }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Fetch the previous commit too, so we can compare against it. The default is 1 (only the
+          # latest commit).
+          fetch-depth: 2
+
+      # A step output computed with ordinary shell logic.
+      - name: Did anything in app/ change?
+        id: changes
+        run: |
+          if git diff --quiet HEAD~1 HEAD -- app/; then
+            echo "app=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "app=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Expressions can compare values: == != < > && || ! and functions such as startsWith(),
+      # contains(), format(), toJSON().
+      - name: Are we on main?
+        id: branch
+        run: echo "is-main=${{ github.ref == 'refs/heads/main' }}" >> "$GITHUB_OUTPUT"
+
+      # $GITHUB_ENV sets an environment variable for all LATER steps of this job.
+      - name: Set a variable for later steps
+        run: echo "BUILD_LABEL=build-${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+
+      - name: Use it
+        run: echo "Hello, $GREETING. This is $BUILD_LABEL."
+
+      # "if" on a step: the step runs only when the expression is true.
+      - name: Only on pull requests
+        if: github.event_name == 'pull_request'
+        # Block style (|): in a plain one-line value, " #" would start a YAML comment.
+        run: |
+          echo "This run was started by pull request #${{ github.event.number }}"
+
+      - name: Only on main
+        if: steps.branch.outputs.is-main == 'true'
+        run: echo "On main, a deployment job could run next."
+
+  app-checks:
+    name: Checks that only matter when app/ changed
+    needs: decide
+    # "if" on a job: it is skipped (not failed) when false. Job outputs are strings, so compare with
+    # 'true'.
+    if: needs.decide.outputs.app-changed == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Pretend to run an expensive check
+        run: echo "app/ changed, running the expensive checks"
+
+  status-functions:
+    name: Status functions
+    needs: decide
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # continue-on-error lets the job carry on after this step fails; its "outcome" is failure but
+      # its "conclusion" counts as success.
+      - name: A check that may fail
+        id: check
+        continue-on-error: true
+        env:
+          SIMULATE_FAILURE: ${{ inputs.simulate-failure || false }}
+        run: |
+          if [ "$SIMULATE_FAILURE" = "true" ]; then
+            echo "Simulated failure"
+            exit 1
+          fi
+          echo "All good"
+
+      # steps.<id>.outcome is the result before continue-on-error is applied.
+      - name: React to the check's outcome
+        run: echo "The check's outcome was ${{ steps.check.outcome }}"
+
+      # success() (the default), failure(), cancelled() and always() decide whether a step runs
+      # based on the job's state so far.
+      - name: Runs only if something failed
+        if: failure()
+        run: echo "Something failed earlier in this job"
+
+      - name: Always runs, for example to clean up or upload logs
+        if: always()
+        run: |
+          echo "Job status so far: ${{ job.status }}"
