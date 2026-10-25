@@ -1,0 +1,27 @@
+# =================================================================================================
+# Course housekeeping: check every workflow file with actionlint.
+#
+# actionlint catches mistakes before they reach a run: unknown keys, wrong expression syntax,
+# references to outputs that do not exist, and shell errors in "run" scripts (through ShellCheck).
+# =================================================================================================
+
+name: "00 · Lint workflows"
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  actionlint:
+    name: actionlint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The official image bundles actionlint and ShellCheck. -color keeps the output readable.
+      - name: Run actionlint
+        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color

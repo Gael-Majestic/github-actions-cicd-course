@@ -1,0 +1,95 @@
+# =================================================================================================
+# Lesson 01 · Your first workflow
+# Guide: lessons/01-first-workflow.md
+#
+# A workflow is a YAML file in .github/workflows/. GitHub reads every file in that folder and runs
+# the ones whose trigger ("on:") matches an event in the repository.
+# =================================================================================================
+
+# "name" is what the Actions tab shows for this workflow. Without it, GitHub shows the file path.
+name: "01 · First workflow"
+
+# "on" lists the events that start the workflow.
+on:
+  # A push of commits. "branches" narrows it to pushes to main.
+  push:
+    branches: [main]
+  # A pull request opened, updated or reopened (by default, for any target branch).
+  pull_request:
+  # A "Run workflow" button in the Actions tab, to start it by hand.
+  workflow_dispatch:
+
+# The permissions of the automatic GITHUB_TOKEN for this workflow. This one only needs to read the
+# repository, so it asks for nothing more (least privilege, lesson 07).
+permissions:
+  contents: read
+
+# A workflow is made of one or more jobs. Jobs run in parallel unless one "needs" another (lesson 04).
+jobs:
+  # "hello" is the job's ID: used to refer to it from other jobs. It must be unique in the file.
+  hello:
+    # The job's display name in the Actions tab.
+    name: Say hello and look around
+    # The machine (runner) the job runs on: a fresh GitHub-hosted Ubuntu virtual machine.
+    # Every job starts on a clean machine and it is thrown away afterwards.
+    runs-on: ubuntu-latest
+    # Stop the job if it runs longer than 5 minutes (the default is 360), so a hung step cannot
+    # waste runner time.
+    timeout-minutes: 5
+
+    # Steps run one after another, on the same machine, sharing its files.
+    steps:
+      # A step with "run" executes shell commands (bash on Linux runners).
+      - name: Say hello
+        run: echo "Hello from GitHub Actions!"
+
+      # The runner starts empty: your code is NOT there until you check it out.
+      # A step with "uses" runs a reusable action. actions/checkout clones the repository into the
+      # working directory. The version is pinned to a full commit SHA, which cannot be moved to
+      # different code; the comment records the human-readable version (lesson 07).
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # "|" starts a multi-line block: each line is a separate shell command.
+      - name: Look at the checked-out files
+        run: |
+          pwd
+          ls -la
+
+      # ${{ ... }} is an expression, evaluated by GitHub BEFORE the shell runs. "github" is a context
+      # object with information about the event that started the run.
+      - name: Read the github context
+        run: |
+          echo "Event:      ${{ github.event_name }}"
+          echo "Repository: ${{ github.repository }}"
+          echo "Branch/ref: ${{ github.ref }}"
+          echo "Commit:     ${{ github.sha }}"
+          echo "Started by: ${{ github.actor }}"
+
+      # The same values also exist as environment variables, read by the shell at run time.
+      # Prefer them inside scripts: they are never pasted into the script text (see lesson 07).
+      - name: Read the default environment variables
+        run: |
+          echo "Runner OS:  $RUNNER_OS"
+          echo "Workspace:  $GITHUB_WORKSPACE"
+          echo "Run number: $GITHUB_RUN_NUMBER"
+
+      # "env" defines environment variables for one step (they can also be set per job or per
+      # workflow).
+      - name: Use a step-level environment variable
+        env:
+          GREETING: "Welcome to CI/CD"
+        run: echo "$GREETING, $GITHUB_ACTOR"
+
+      # Anything appended to the file named by $GITHUB_STEP_SUMMARY appears as Markdown on the run's
+      # summary page.
+      - name: Write a job summary
+        run: |
+          {
+            echo "## Hello from lesson 01"
+            echo ""
+            echo "| Item | Value |"
+            echo "|---|---|"
+            echo "| Event | \`${{ github.event_name }}\` |"
+            echo "| Runner | \`$RUNNER_OS\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
