@@ -1,0 +1,156 @@
+# =================================================================================================
+# Lesson 08 · Continuous delivery
+# Guide: lessons/08-delivery.md
+#
+#   image (build, test, push on main) ──► deploy-staging (environment)
+#   docs (coverage report) ─────────────► pages (GitHub Pages, when enabled)
+#
+# Continuous delivery means every change that passes CI produces something deployable. Here that is
+# a container image in the GitHub Container Registry (GHCR), deployed to a "staging" environment, and
+# a static site published to GitHub Pages.
+# =================================================================================================
+
+name: "08 · Delivery"
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never run two deployments of the same branch at once; unlike lesson 05, do not cancel a running
+# deployment halfway through.
+concurrency:
+  group: delivery-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # Registry image names must be lower case; the owner name may contain capitals.
+  IMAGE: ghcr.io/${{ github.repository_owner }}/textstats
+
+jobs:
+  image:
+    name: Build, test and publish the image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write # needed only to push to GHCR
+    outputs:
+      tag: ${{ steps.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Buildx is Docker's builder with caching and multi-platform support.
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # Compute image tags and OCI labels from the event: the commit SHA always, "main" on main.
+      - name: Image tags and labels
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=sha,format=short
+            type=ref,event=branch
+
+      # Build once and load the image into the runner's Docker, so it can be tested before anything
+      # is published. type=gha stores the build cache in GitHub Actions' cache.
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: app
+          load: true
+          tags: textstats:test
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # Test the image itself, not just the code: does the container work as users will run it?
+      - name: Test the image
+        run: |
+          output=$(echo "deploy small changes often" | docker run -i --rm textstats:test)
+          echo "$output"
+          grep -q "words: 4" <<<"$output"
+
+      # Log in to GHCR with the job's GITHUB_TOKEN: no password is stored anywhere. Only on pushes to
+      # main; pull requests build and test but do not publish.
+      - name: Log in to GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The same build runs again from cache (seconds) and pushes the tested image with its tags.
+      - name: Push
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: app
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+
+  deploy-staging:
+    name: Deploy to staging
+    needs: image
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # An environment groups deployments, has its own secrets and variables, and can require
+    # approval before the job starts (Settings > Environments). The URL appears on the run page.
+    environment:
+      name: staging
+      url: https://github.com/${{ github.repository }}/pkgs/container/textstats
+    steps:
+      # A real deployment would call a platform here (kubectl, aws ecs, a webhook). This one records
+      # what would be deployed, so the lesson works without any cloud account.
+      - name: Deploy (simulated)
+        run: |
+          echo "Deploying ${IMAGE}:${{ needs.image.outputs.tag }} to staging"
+          echo "### Deployed \`${IMAGE}:${{ needs.image.outputs.tag }}\` to staging" >> "$GITHUB_STEP_SUMMARY"
+
+  docs:
+    name: Build the coverage report site
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Generate an HTML coverage report
+        working-directory: app
+        run: |
+          python -m pip install -e ".[dev]"
+          pytest --cov=textstats --cov-report=html:../site/coverage
+      # Package the site in the format GitHub Pages expects. This step runs on every event, so the
+      # build is tested even when nothing is published.
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site
+
+  pages:
+    name: Publish to GitHub Pages
+    needs: docs
+    # Only on main, and only once Pages is turned on: set the repository VARIABLE PAGES_ENABLED to
+    # true (Settings > Secrets and variables > Actions > Variables) after choosing
+    # Settings > Pages > Source: GitHub Actions. The "vars" context reads repository variables.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PAGES_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pages: write # publish to Pages
+      id-token: write # Pages verifies the deployment with an OIDC token (lesson 07)
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
