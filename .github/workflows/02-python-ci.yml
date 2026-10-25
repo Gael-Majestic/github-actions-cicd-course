@@ -1,0 +1,88 @@
+# =================================================================================================
+# Lesson 02 · Continuous integration for a Python project
+# Guide: lessons/02-python-ci.md
+#
+# Continuous integration (CI) checks every change automatically: does it build, does it follow the
+# style rules, do the tests pass? This workflow does that for the sample app in app/.
+# =================================================================================================
+
+name: "02 · Python CI"
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# "defaults" applies settings to every "run" step in the workflow. Here every command runs inside
+# the app/ folder, so the steps do not have to "cd app" each time.
+defaults:
+  run:
+    working-directory: app
+
+jobs:
+  test:
+    name: Lint and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      # 1. Get the code.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # 2. Install a specific Python version on the runner and put it first on the PATH.
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          # "with" passes inputs to the action.
+          python-version: "3.12"
+          # Cache pip's download cache between runs. The cache key is derived from the file below,
+          # so it is reused until the dependencies change (lesson 04 explains caches in detail).
+          cache: pip
+          cache-dependency-path: app/pyproject.toml
+
+      # 3. Install the project and its development tools.
+      - name: Install
+        run: python -m pip install -e ".[dev]"
+
+      # 4. Lint: fail fast on style problems and common bugs, before spending time on tests.
+      - name: Lint with ruff
+        run: |
+          ruff check .
+          ruff format --check .
+
+      # 5. Test. --junitxml writes machine-readable results; --cov measures which lines the tests
+      #    exercise; --cov-fail-under makes the job fail if coverage drops below 90%.
+      - name: Run the tests
+        run: >-
+          pytest
+          --junitxml=test-results.xml
+          --cov=textstats --cov-report=term-missing --cov-report=xml
+          --cov-fail-under=90
+
+      # 6. A smoke test: run the program the way a user would.
+      - name: Smoke test the command line
+        run: echo "Continuous integration catches mistakes early." | python -m textstats -
+
+      # 7. Keep the reports. "if: always()" runs this step even when an earlier step failed, which
+      #    is exactly when the test results are most useful.
+      - name: Upload test and coverage reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-reports
+          # Artifact paths are relative to the repository root, not to working-directory.
+          path: |
+            app/test-results.xml
+            app/coverage.xml
+          retention-days: 7 # delete after a week; the default is 90 days
+          if-no-files-found: warn
+
+      # 8. Show the coverage total on the run's summary page.
+      - name: Coverage summary
+        if: always()
+        run: |
+          total=$(python -c "import xml.etree.ElementTree as ET; print(round(float(ET.parse('coverage.xml').getroot().get('line-rate')) * 100, 1))")
+          echo "### Test coverage: ${total}%" >> "$GITHUB_STEP_SUMMARY"
