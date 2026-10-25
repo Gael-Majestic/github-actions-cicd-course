@@ -38,8 +38,9 @@ jobs:
       - name: Find and check every https link in the Markdown files
         run: |
           failed=0
-          # grep -o prints each match on its own line; sort -u removes duplicates. The token issuer
-          # address in lesson 07 is an example value, not a page, so it is left out. "while read"
+          # grep -o prints each match on its own line; sort -u removes duplicates. Two kinds of URL
+          # are left out: the token issuer in lesson 07 (an example value, not a page) and this
+          # repository's own pages, which anonymous requests cannot see while it is private. "while read"
           # reads one line (one URL) at a time; "< <(...)" feeds the loop without a subshell, so the
           # failed counter keeps its value after the loop.
           while read -r url; do
@@ -49,7 +50,7 @@ jobs:
               failed=$((failed + 1))
             fi
           done < <(grep -rhoE 'https://[^ )>"`]+' lessons README.md | sed 's/[.,;:]$//' \
-                   | grep -v 'token.actions.githubusercontent.com' | sort -u)
+                   | grep -v -e 'token.actions.githubusercontent.com' -e "github.com/${GITHUB_REPOSITORY}" | sort -u)
           echo "### Link check: $failed broken" >> "$GITHUB_STEP_SUMMARY"
           [ "$failed" -eq 0 ]
 
