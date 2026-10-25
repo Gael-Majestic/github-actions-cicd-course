@@ -1,0 +1,65 @@
+# =================================================================================================
+# Lesson 03 · Matrix builds
+# Guide: lessons/03-matrix.md
+#
+# A matrix runs the same job several times with different values: here, three operating systems
+# times three Python versions, minus one combination, plus one extra. Each combination is a separate
+# job on its own runner, and they run in parallel.
+# =================================================================================================
+
+name: "03 · Matrix"
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # Matrix values can be used in the job name, so each job is easy to identify.
+    name: Python ${{ matrix.python }} on ${{ matrix.os }}
+    # The runner image comes from the matrix too.
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+
+    strategy:
+      # By default, the first failing job cancels the others. false lets every combination finish,
+      # so you see exactly which ones fail.
+      fail-fast: false
+      # At most four jobs at the same time (useful when runners are limited).
+      max-parallel: 4
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ["3.11", "3.12", "3.13"]
+        # Remove a combination you do not need...
+        exclude:
+          - os: macos-latest
+            python: "3.11"
+        # ...or add one with an extra variable. "experimental" is a new key, only for this job.
+        include:
+          - os: ubuntu-latest
+            python: "3.14"
+            experimental: true
+
+    # A failure in the experimental job does not fail the workflow. matrix.experimental is empty
+    # (false) in every other job.
+    continue-on-error: ${{ matrix.experimental == true }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+
+      # "shell: bash" makes the same commands work on Windows too (the default there is PowerShell).
+      - name: Install and test
+        shell: bash
+        working-directory: app
+        run: |
+          python -m pip install -e ".[dev]"
+          python -m pytest
+          echo "tested on $RUNNER_OS with $(python --version)"
