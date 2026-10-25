@@ -1,0 +1,121 @@
+# =================================================================================================
+# Lesson 04 · Caching, artifacts and job dependencies
+# Guide: lessons/04-cache-artifacts-needs.md
+#
+#   build  ──►  test  ──►  report
+#
+# "build" makes a wheel (the installable package) once and uploads it as an artifact. "test"
+# downloads it and installs it, so the tests run against exactly the file that was built. "report"
+# reads an output that "build" published. Jobs run on different machines: artifacts and outputs are
+# how they share results.
+# =================================================================================================
+
+name: "04 · Cache, artifacts and needs"
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build the wheel
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Job outputs: values other jobs can read as needs.build.outputs.<name>. Each one is taken from
+    # a step's output (the step must have an "id").
+    outputs:
+      wheel-name: ${{ steps.wheel.outputs.name }}
+      version: ${{ steps.wheel.outputs.version }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      # An explicit cache. setup-python's "cache: pip" does this for you (lesson 02); doing it by hand
+      # shows how caches work.
+      - name: Cache pip downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          # What to save and restore.
+          path: ~/.cache/pip
+          # The exact key. hashFiles() changes whenever pyproject.toml changes, so a dependency change
+          # starts a new cache instead of reusing a stale one. runner.os keeps OS caches apart.
+          key: pip-${{ runner.os }}-${{ hashFiles('app/pyproject.toml') }}
+          # If there is no exact match, restore the most recent cache whose key starts with this
+          # prefix: an older cache is still better than none.
+          restore-keys: |
+            pip-${{ runner.os }}-
+
+      - name: Build the wheel
+        working-directory: app
+        run: |
+          python -m pip install build
+          python -m build --wheel --outdir dist/
+
+      # Write step outputs by appending name=value lines to the file in $GITHUB_OUTPUT.
+      - name: Record the wheel's name and version
+        id: wheel
+        working-directory: app
+        run: |
+          echo "name=$(basename dist/*.whl)" >> "$GITHUB_OUTPUT"
+          echo "version=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')" >> "$GITHUB_OUTPUT"
+
+      # Artifacts are files saved from a job; other jobs of the same run (or people, from the run's
+      # page) can download them.
+      - name: Upload the wheel
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wheel
+          path: app/dist/*.whl
+          retention-days: 3
+          if-no-files-found: error
+
+  test:
+    name: Test the built wheel
+    # "needs" makes this job wait for "build" to succeed. Without it, both would start at once.
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      # This is a different machine: the wheel only exists here because we download the artifact.
+      - name: Download the wheel
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: wheel
+          path: dist/
+
+      # Install the built wheel (not the source), then run the tests against it.
+      - name: Install the wheel and run the tests
+        env:
+          WHEEL: ${{ needs.build.outputs.wheel-name }}
+        run: |
+          python -m pip install "dist/$WHEEL" pytest
+          cd app && python -m pytest
+
+  report:
+    name: Report
+    # A job can wait for several others.
+    needs: [build, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # needs.<job>.outputs.<name> reads an output of an earlier job.
+      - name: Summarise the run
+        run: |
+          {
+            echo "### Built and tested textstats ${{ needs.build.outputs.version }}"
+            echo "Wheel: \`${{ needs.build.outputs.wheel-name }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
