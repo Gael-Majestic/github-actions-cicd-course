@@ -40,7 +40,10 @@ jobs:
     steps:
       # Outputs of a reusable workflow are read like any job's outputs.
       - name: Report the coverage returned by both calls
+        # { ...; } groups the commands so the summary file is opened once (ShellCheck SC2129).
         run: |
-          echo "### Coverage" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Python 3.13: ${{ needs.test-current.outputs.coverage }}%" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Python 3.11: ${{ needs.test-oldest.outputs.coverage }}%" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "### Coverage"
+            echo "- Python 3.13: ${{ needs.test-current.outputs.coverage }}%"
+            echo "- Python 3.11: ${{ needs.test-oldest.outputs.coverage }}%"
+          } >> "$GITHUB_STEP_SUMMARY"

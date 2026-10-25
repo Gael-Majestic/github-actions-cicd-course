@@ -37,6 +37,14 @@ mistake before it reaches `main`.
 `>-` in step 7 is YAML's "folded" block: the lines are joined with spaces into one command, which keeps
 long commands readable.
 
+## The gate in action
+
+The first time this workflow ran, it **failed**: total coverage was 55%. The library functions were
+tested, but the command-line entry point (`python -m textstats`) had no tests at all. The fix was to add
+[`app/tests/test_cli.py`](../app/tests/test_cli.py), not to lower the threshold, which brought coverage
+to 97%. That is the point of a gate: it turns "we should test that" into a red check that someone has to
+deal with.
+
 ## What makes a good CI job
 
 - **Deterministic:** pinned tool versions (`ruff==0.17.2` in `pyproject.toml`) mean the job behaves the

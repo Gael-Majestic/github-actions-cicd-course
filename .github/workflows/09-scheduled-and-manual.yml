@@ -39,15 +39,17 @@ jobs:
         run: |
           failed=0
           # grep -o prints each match on its own line; sort -u removes duplicates. The token issuer
-          # address in lesson 07 is an example value, not a page, so it is left out.
-          for url in $(grep -rhoE 'https://[^ )>"`]+' lessons README.md | sed 's/[.,;:]$//' \
-                       | grep -v 'token.actions.githubusercontent.com' | sort -u); do
+          # address in lesson 07 is an example value, not a page, so it is left out. "while read"
+          # reads one line (one URL) at a time; "< <(...)" feeds the loop without a subshell, so the
+          # failed counter keeps its value after the loop.
+          while read -r url; do
             code=$(curl -s -o /dev/null -w '%{http_code}' -L --max-time 20 -A "Mozilla/5.0 (link check)" "$url")
             if [ "$code" -ge 400 ] || [ "$code" -eq 0 ]; then
               echo "::warning::$code $url"
               failed=$((failed + 1))
             fi
-          done
+          done < <(grep -rhoE 'https://[^ )>"`]+' lessons README.md | sed 's/[.,;:]$//' \
+                   | grep -v 'token.actions.githubusercontent.com' | sort -u)
           echo "### Link check: $failed broken" >> "$GITHUB_STEP_SUMMARY"
           [ "$failed" -eq 0 ]
 
