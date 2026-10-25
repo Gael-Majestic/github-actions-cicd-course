@@ -1,0 +1,62 @@
+# =================================================================================================
+# Lesson 06 · A reusable workflow
+# Guide: lessons/06-reuse.md
+#
+# A reusable workflow is a whole workflow (jobs included) that other workflows call like a function.
+# The leading underscore in the file name is only a convention meaning "not run on its own".
+# =================================================================================================
+
+name: "06 · Reusable test workflow"
+
+on:
+  # "workflow_call" is what makes a workflow reusable. It declares the inputs callers may pass.
+  workflow_call:
+    inputs:
+      python-version:
+        description: Python version to test with
+        type: string
+        required: true
+      coverage-threshold:
+        description: Minimum test coverage, in percent
+        type: number
+        default: 90
+    # Values this workflow returns to its caller.
+    outputs:
+      coverage:
+        description: Measured test coverage, in percent
+        value: ${{ jobs.test.outputs.coverage }}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test on Python ${{ inputs.python-version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      coverage: ${{ steps.cov.outputs.percent }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The composite action from .github/actions/setup-app. A local action is referenced by its
+      # path, and the repository must be checked out first.
+      - name: Set up the app
+        id: setup
+        uses: ./.github/actions/setup-app
+        with:
+          python-version: ${{ inputs.python-version }}
+
+      - name: Show the composite action's output
+        run: echo "Python installed at ${{ steps.setup.outputs.python-path }}"
+
+      - name: Test with coverage
+        working-directory: app
+        run: pytest --cov=textstats --cov-report=xml --cov-fail-under=${{ inputs.coverage-threshold }}
+
+      - name: Read the coverage percentage
+        id: cov
+        working-directory: app
+        run: |
+          percent=$(python -c "import xml.etree.ElementTree as ET; print(round(float(ET.parse('coverage.xml').getroot().get('line-rate')) * 100))")
+          echo "percent=$percent" >> "$GITHUB_OUTPUT"

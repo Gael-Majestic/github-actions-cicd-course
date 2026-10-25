@@ -1,0 +1,46 @@
+# =================================================================================================
+# Lesson 06 · Calling a reusable workflow
+# Guide: lessons/06-reuse.md
+#
+# This workflow does no work itself: it calls _reusable-test.yml twice with different inputs, then
+# reads the result it returns.
+# =================================================================================================
+
+name: "06 · Reuse"
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  # A job that calls a reusable workflow has "uses" instead of "runs-on" and "steps".
+  test-current:
+    name: Current Python
+    uses: ./.github/workflows/_reusable-test.yml
+    # Inputs for the called workflow go in "with".
+    with:
+      python-version: "3.13"
+
+  test-oldest:
+    name: Oldest supported Python
+    uses: ./.github/workflows/_reusable-test.yml
+    with:
+      python-version: "3.11"
+      coverage-threshold: 85
+
+  summary:
+    name: Summary
+    needs: [test-current, test-oldest]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Outputs of a reusable workflow are read like any job's outputs.
+      - name: Report the coverage returned by both calls
+        run: |
+          echo "### Coverage" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Python 3.13: ${{ needs.test-current.outputs.coverage }}%" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Python 3.11: ${{ needs.test-oldest.outputs.coverage }}%" >> "$GITHUB_STEP_SUMMARY"
