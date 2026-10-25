@@ -6,7 +6,7 @@
 
 Users run your code on different operating systems and Python versions. A **matrix** runs the same job
 once per combination of values, each on its own runner, in parallel. This workflow tests the app on
-Ubuntu, Windows and macOS with Python 3.11, 3.12 and 3.13, which is nine combinations from one job
+Ubuntu, Windows and macOS with Python 3.12, 3.13 and 3.14, which is nine combinations from one job
 definition.
 
 ## Build it, step by step
@@ -16,13 +16,15 @@ definition.
    strategy:
      matrix:
        os: [ubuntu-latest, windows-latest, macos-latest]
-       python: ["3.11", "3.12", "3.13"]
+       python: ["3.12", "3.13", "3.14"]
    ```
    Quote versions: unquoted, YAML would read `3.10` as the number 3.1.
 2. **Use the values** with `${{ matrix.os }}` and `${{ matrix.python }}`: in `runs-on`, in the job
    `name` (so each job is easy to find), and in `setup-python`.
-3. **Shape the matrix.** `exclude` removes combinations you do not need (here macOS with 3.11);
-   `include` adds combinations or extra variables (here an *experimental* Python 3.14 job).
+3. **Shape the matrix.** `exclude` removes combinations you do not need (here macOS with 3.12);
+   `include` adds combinations or extra variables (here an *experimental* job on Python 3.15, the
+   next release). `allow-prereleases: true` on `setup-python` lets that job use an alpha, beta or
+   release candidate while no final release exists.
 4. **Let the experiment fail safely** with `continue-on-error: ${{ matrix.experimental == true }}`: a
    failure in that one job does not fail the workflow.
 5. **Control the run:** `fail-fast: false` lets every combination finish so you see exactly which ones

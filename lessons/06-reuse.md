@@ -26,7 +26,7 @@
    - uses: actions/checkout@...
    - uses: ./.github/actions/setup-app
      with:
-       python-version: "3.13"
+       python-version: "3.14"
    ```
 
 ## Build the reusable workflow
