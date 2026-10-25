@@ -1,0 +1,19 @@
+# Dependabot opens pull requests when a newer version of a pinned action, Python package or base
+# image exists. Each pull request runs the course's workflows, so updates are tested before merge.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: pip
+    directory: /app
+    schedule:
+      interval: monthly
+  - package-ecosystem: docker
+    directory: /app
+    schedule:
+      interval: monthly
