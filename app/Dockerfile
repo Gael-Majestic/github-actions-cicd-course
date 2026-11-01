@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # Container image for the sample app, built and published by lesson 08 (CD).
-FROM python:3.12-slim
+FROM python:3.15-slim
 # Run as an unprivileged user.
 RUN useradd --system --uid 10001 --no-create-home app
 WORKDIR /app
